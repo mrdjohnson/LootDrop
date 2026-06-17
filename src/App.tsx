@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 const GIVEAWAYS_URL = 'https://www.gamerpower.com/api/giveaways?platform=steam'
+const FEATURED_TYPE_ORDER = ['Game', 'Early Access', 'DLC']
 
 type Giveaway = {
   id: number
@@ -88,7 +89,7 @@ function App() {
   )
 
   return (
-    <main className="min-h-screen bg-base-200 text-base-content">
+    <main className="min-h-screen scroll-smooth bg-base-200 text-base-content" id="top">
       <section className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-6 lg:px-8">
         <header className="navbar min-h-0 rounded-box border border-base-300 bg-base-100 px-4 shadow-sm">
           <div className="flex-1">
@@ -267,17 +268,22 @@ function GiveawayContent({
       className="space-y-10"
     >
       {groupedGiveaways.map((group) => (
-        <section className="space-y-4" key={group.type}>
-          <div className="flex items-end justify-between gap-4 border-b border-base-300 pb-3">
+        <section className="space-y-4 scroll-mt-24" key={group.type}>
+          <div className="sticky top-0 z-20 -mx-4 flex items-end justify-between gap-4 border-b border-base-300 bg-base-200/95 px-4 py-3 backdrop-blur sm:mx-0 sm:border sm:px-4">
             <div>
               <h2 className="text-2xl font-black tracking-normal">
-                {pluralizeType(group.type)}
+                {getGroupTitle(group.type)}
               </h2>
               <p className="text-sm text-base-content/60">
                 {group.items.length} active {group.items.length === 1 ? 'drop' : 'drops'}
               </p>
             </div>
-            <span className="badge badge-primary badge-outline">{group.type}</span>
+            <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
+              <span className="badge badge-primary badge-outline">{group.type}</span>
+              <a className="btn btn-ghost btn-xs" href="#top">
+                Top
+              </a>
+            </div>
           </div>
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {group.items.map((giveaway) => (
@@ -309,9 +315,7 @@ function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
         />
         <div className="absolute left-3 top-3 flex flex-wrap gap-2">
           <span className="badge badge-primary">{giveaway.type}</span>
-          {giveaway.worth !== 'N/A' ? (
-            <span className="badge badge-neutral">{giveaway.worth}</span>
-          ) : null}
+          <GiveawayPrice giveaway={giveaway} />
         </div>
       </figure>
 
@@ -355,6 +359,25 @@ function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
       </div>
     </article>
   )
+}
+
+function GiveawayPrice({ giveaway }: { giveaway: Giveaway }) {
+  if (giveaway.worth === 'N/A') {
+    return null
+  }
+
+  if (isGameGiveaway(giveaway.type)) {
+    return (
+      <span className="badge badge-neutral gap-1.5">
+        <span className="line-through decoration-error decoration-2">
+          {giveaway.worth}
+        </span>
+        <span className="font-bold text-success">Free</span>
+      </span>
+    )
+  }
+
+  return <span className="badge badge-neutral">{giveaway.worth}</span>
 }
 
 type GiveawayGroup = {
@@ -403,31 +426,75 @@ function LootDropIcon({ className }: { className?: string }) {
 }
 
 function getGiveawayTypes(giveaways: Giveaway[]) {
-  return Array.from(new Set(giveaways.map((giveaway) => giveaway.type))).sort(
-    (a, b) => a.localeCompare(b),
+  return sortGiveawayTypes(
+    Array.from(new Set(giveaways.map((giveaway) => giveaway.type))),
   )
 }
 
 function groupGiveawaysByType(giveaways: Giveaway[]): GiveawayGroup[] {
   const groups = giveaways.reduce<Map<string, Giveaway[]>>((byType, giveaway) => {
-    const typeGiveaways = byType.get(giveaway.type) ?? []
+    const groupType = getGroupType(giveaway.type)
+    const typeGiveaways = byType.get(groupType) ?? []
     typeGiveaways.push(giveaway)
-    byType.set(giveaway.type, typeGiveaways)
+    byType.set(groupType, typeGiveaways)
 
     return byType
   }, new Map())
 
   return Array.from(groups, ([type, items]) => ({ type, items })).sort((a, b) =>
-    a.type.localeCompare(b.type),
+    compareGiveawayTypes(a.type, b.type),
   )
 }
 
-function pluralizeType(type: string) {
+function sortGiveawayTypes(types: string[]) {
+  return [...types].sort(compareGiveawayTypes)
+}
+
+function compareGiveawayTypes(a: string, b: string) {
+  const aRank = getTypeRank(a)
+  const bRank = getTypeRank(b)
+
+  if (aRank !== bRank) {
+    return aRank - bRank
+  }
+
+  return a.localeCompare(b)
+}
+
+function getTypeRank(type: string) {
+  const index = FEATURED_TYPE_ORDER.findIndex(
+    (featuredType) => normalizeType(featuredType) === normalizeType(type),
+  )
+
+  return index === -1 ? FEATURED_TYPE_ORDER.length : index
+}
+
+function getGroupTitle(type: string) {
+  if (type === 'Other') {
+    return 'Other'
+  }
+
   if (type.toLowerCase().endsWith('s')) {
     return type
   }
 
   return `${type}s`
+}
+
+function getGroupType(type: string) {
+  if (getTypeRank(type) >= FEATURED_TYPE_ORDER.length) {
+    return 'Other'
+  }
+
+  return type
+}
+
+function isGameGiveaway(type: string) {
+  return normalizeType(type) === 'game'
+}
+
+function normalizeType(type: string) {
+  return type.trim().toLowerCase()
 }
 
 function cleanGameTitle(title: string) {
