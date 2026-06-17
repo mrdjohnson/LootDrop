@@ -15,7 +15,6 @@ type Giveaway = {
   type: string
   platforms: string
   end_date: string
-  users: number
   status: string
   gamerpower_url: string
 }
@@ -27,6 +26,7 @@ type LoadState =
 
 function App() {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' })
+  const [selectedType, setSelectedType] = useState('All')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -74,12 +74,26 @@ function App() {
       .sort((a, b) => dateValue(b.published_date) - dateValue(a.published_date))
   }, [loadState])
 
+  const giveawayTypes = useMemo(() => getGiveawayTypes(activeGiveaways), [activeGiveaways])
+  const visibleGiveaways = useMemo(() => {
+    if (selectedType === 'All') {
+      return activeGiveaways
+    }
+
+    return activeGiveaways.filter((giveaway) => giveaway.type === selectedType)
+  }, [activeGiveaways, selectedType])
+  const groupedGiveaways = useMemo(
+    () => groupGiveawaysByType(visibleGiveaways),
+    [visibleGiveaways],
+  )
+
   return (
     <main className="min-h-screen bg-base-200 text-base-content">
       <section className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-6 lg:px-8">
         <header className="navbar min-h-0 rounded-box border border-base-300 bg-base-100 px-4 shadow-sm">
           <div className="flex-1">
-            <a className="text-xl font-bold tracking-normal" href="/">
+            <a className="flex items-center gap-3 text-xl font-bold tracking-normal" href="/">
+              <LootDropIcon className="h-10 w-10" />
               LootDrop
             </a>
           </div>
@@ -119,21 +133,84 @@ function App() {
           </aside>
         </section>
 
-        <GiveawayContent
+        <TypeFilter
           activeGiveaways={activeGiveaways}
+          giveawayTypes={giveawayTypes}
           loadState={loadState}
+          selectedType={selectedType}
+          setSelectedType={setSelectedType}
+        />
+
+        <GiveawayContent
+          groupedGiveaways={groupedGiveaways}
+          loadState={loadState}
+          visibleGiveaways={visibleGiveaways}
         />
       </section>
     </main>
   )
 }
 
-function GiveawayContent({
+function TypeFilter({
   activeGiveaways,
+  giveawayTypes,
   loadState,
+  selectedType,
+  setSelectedType,
 }: {
   activeGiveaways: Giveaway[]
+  giveawayTypes: string[]
   loadState: LoadState
+  selectedType: string
+  setSelectedType: (type: string) => void
+}) {
+  if (loadState.status !== 'ready' || activeGiveaways.length === 0) {
+    return null
+  }
+
+  const options = ['All', ...giveawayTypes]
+
+  return (
+    <section
+      aria-label="Filter giveaways by type"
+      className="flex flex-col gap-3 rounded-box border border-base-300 bg-base-100 p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-base-content/60">
+          Filter by type
+        </h2>
+      </div>
+      <div className="join flex overflow-x-auto">
+        {options.map((type) => (
+          <button
+            className={`btn join-item btn-sm sm:btn-md ${
+              selectedType === type ? 'btn-primary' : 'btn-ghost'
+            }`}
+            key={type}
+            onClick={() => setSelectedType(type)}
+            type="button"
+          >
+            {type}
+            <span className="badge badge-sm">
+              {type === 'All'
+                ? activeGiveaways.length
+                : activeGiveaways.filter((giveaway) => giveaway.type === type).length}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function GiveawayContent({
+  groupedGiveaways,
+  loadState,
+  visibleGiveaways,
+}: {
+  groupedGiveaways: GiveawayGroup[]
+  loadState: LoadState
+  visibleGiveaways: Giveaway[]
 }) {
   if (loadState.status === 'loading') {
     return (
@@ -142,7 +219,10 @@ function GiveawayContent({
         className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
       >
         {Array.from({ length: 6 }, (_, index) => (
-          <div className="card border border-base-300 bg-base-100 shadow-sm" key={index}>
+          <div
+            className="card border border-base-300 bg-base-100 shadow-sm"
+            key={index}
+          >
             <div className="skeleton h-48 w-full rounded-b-none"></div>
             <div className="card-body gap-4">
               <div className="skeleton h-6 w-3/4"></div>
@@ -167,7 +247,7 @@ function GiveawayContent({
     )
   }
 
-  if (activeGiveaways.length === 0) {
+  if (visibleGiveaways.length === 0) {
     return (
       <section className="rounded-box border border-base-300 bg-base-100 p-8 text-center shadow-sm">
         <h2 className="text-2xl font-bold tracking-normal">
@@ -184,10 +264,27 @@ function GiveawayContent({
   return (
     <section
       aria-label="Free Steam games"
-      className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+      className="space-y-10"
     >
-      {activeGiveaways.map((giveaway) => (
-        <GiveawayCard giveaway={giveaway} key={giveaway.id} />
+      {groupedGiveaways.map((group) => (
+        <section className="space-y-4" key={group.type}>
+          <div className="flex items-end justify-between gap-4 border-b border-base-300 pb-3">
+            <div>
+              <h2 className="text-2xl font-black tracking-normal">
+                {pluralizeType(group.type)}
+              </h2>
+              <p className="text-sm text-base-content/60">
+                {group.items.length} active {group.items.length === 1 ? 'drop' : 'drops'}
+              </p>
+            </div>
+            <span className="badge badge-primary badge-outline">{group.type}</span>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            {group.items.map((giveaway) => (
+              <GiveawayCard giveaway={giveaway} key={giveaway.id} />
+            ))}
+          </div>
+        </section>
       ))}
     </section>
   )
@@ -228,14 +325,10 @@ function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
           </p>
         </div>
 
-        <dl className="grid grid-cols-2 gap-3 text-sm">
+        <dl className="grid gap-3 text-sm">
           <div className="rounded-box bg-base-200 p-3">
             <dt className="text-base-content/50">Ends</dt>
             <dd className="font-semibold">{formatDate(giveaway.end_date)}</dd>
-          </div>
-          <div className="rounded-box bg-base-200 p-3">
-            <dt className="text-base-content/50">Claimed by</dt>
-            <dd className="font-semibold">{formatNumber(giveaway.users)}</dd>
           </div>
         </dl>
 
@@ -262,6 +355,79 @@ function GiveawayCard({ giveaway }: { giveaway: Giveaway }) {
       </div>
     </article>
   )
+}
+
+type GiveawayGroup = {
+  type: string
+  items: Giveaway[]
+}
+
+function LootDropIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      viewBox="0 0 64 64"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <rect fill="#121826" height="64" rx="16" width="64" />
+      <path
+        d="M19 24.5 32 17l13 7.5v15L32 47l-13-7.5v-15Z"
+        fill="#38bdf8"
+      />
+      <path
+        d="m19 24.5 13 7.5 13-7.5M32 32v15"
+        stroke="#0f172a"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="4"
+      />
+      <path
+        d="M22.5 19.5 32 14l9.5 5.5"
+        stroke="#facc15"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="4"
+      />
+      <path
+        d="M19 39.5 32 47l13-7.5"
+        stroke="#f97316"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="4"
+      />
+      <circle cx="47" cy="16" fill="#22c55e" r="5" />
+    </svg>
+  )
+}
+
+function getGiveawayTypes(giveaways: Giveaway[]) {
+  return Array.from(new Set(giveaways.map((giveaway) => giveaway.type))).sort(
+    (a, b) => a.localeCompare(b),
+  )
+}
+
+function groupGiveawaysByType(giveaways: Giveaway[]): GiveawayGroup[] {
+  const groups = giveaways.reduce<Map<string, Giveaway[]>>((byType, giveaway) => {
+    const typeGiveaways = byType.get(giveaway.type) ?? []
+    typeGiveaways.push(giveaway)
+    byType.set(giveaway.type, typeGiveaways)
+
+    return byType
+  }, new Map())
+
+  return Array.from(groups, ([type, items]) => ({ type, items })).sort((a, b) =>
+    a.type.localeCompare(b.type),
+  )
+}
+
+function pluralizeType(type: string) {
+  if (type.toLowerCase().endsWith('s')) {
+    return type
+  }
+
+  return `${type}s`
 }
 
 function cleanGameTitle(title: string) {
@@ -300,12 +466,6 @@ function formatDate(date: string) {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-  }).format(value)
-}
-
-function formatNumber(value: number) {
-  return new Intl.NumberFormat(undefined, {
-    notation: value >= 10000 ? 'compact' : 'standard',
   }).format(value)
 }
 
